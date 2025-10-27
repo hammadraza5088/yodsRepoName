@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kitchen Dashboard - Foodie</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.1/css/all.min.css" />
+  <style>
+    :root {
+      --lead: #1f1f1f;
+      --gold: #f2bd12;
+      --bg: #fffdf7;
+      --card: #fff;
+      --border: #eee;
+      --green: #28a745;
+      --red: #dc3545;
+    }
+    * {box-sizing: border-box;}
+    body {
+      font-family: "Roboto Condensed", "Poppins", sans-serif;
+      background: var(--bg);
+      margin: 0;
+      color: var(--lead);
+    }
+    header {
+      background: var(--gold);
+      color: #fff;
+      padding: 1rem 1.5rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+    }
+    h1 { font-size: 1.25rem; margin: 0; display:flex; align-items:center; gap:.5rem; }
+    .container {
+      max-width: 980px;
+      margin: 1.5rem auto;
+      background: var(--card);
+      padding: 1.25rem;
+      border-radius: 12px;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.06);
+    }
+    .top-row { display:flex; justify-content:space-between; align-items:center; gap:1rem; margin-bottom:1rem; flex-wrap:wrap; }
+    .controls { display:flex; gap:.6rem; align-items:center; }
+    .btn { background:var(--lead); color:#fff; padding:.5rem .75rem; border-radius:8px; text-decoration:none; font-size:.95rem; cursor:pointer; border:none; }
+    .btn.ghost { background:transparent; color:var(--lead); border:1px solid var(--border); }
+    table { width:100%; border-collapse:collapse; }
+    th, td { padding:.8rem .6rem; text-align:left; border-bottom:1px solid var(--border); font-size:0.95rem; }
+    th { background: linear-gradient(90deg,var(--gold), #e6b83a); color:#fff; position:sticky; top:0; z-index:1; }
+    tr.updated { background-color: #eafbea; transition: background-color 1s ease; }
+    .status { font-weight:700; font-size:.9rem; }
+    .small { font-size:.85rem; color:gray; }
+    .footer { text-align:center; color:gray; margin-top:1rem; font-size:.9rem; }
+
+    /* responsive */
+    @media (max-width:720px) {
+      th:nth-child(1), td:nth-child(1) { display:none; } /* hide id on small */
+      .controls { width:100%; justify-content:space-between; }
+    }
+
+    /* tiny highlight animation */
+    @keyframes blink {
+      0% { background-color: #eafbea; }
+      100% { background-color: transparent; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1><i class="fa-solid fa-kitchen-set"></i> Kitchen Dashboard</h1>
+  <div id="status" class="status">🔄 Connecting...</div>
+</header>
+
+<main class="container">
+  <div class="top-row">
+    <div>
+      <strong>Raw Material Stock</strong>
+      <div class="small">Live updates — when new orders arrive, stock adjusts automatically.</div>
+    </div>
+
+    <div class="controls">
+      <button id="refreshBtn" class="btn ghost" title="Reload stock">🔁 Refresh</button>
+      <button id="addBtn" class="btn" title="Add / update ingredient">＋ Add / Update</button>
+    </div>
+  </div>
+
+  <table id="stockTable" aria-live="polite">
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>Ingredient</th>
+        <th>Quantity</th>
+        <th>Unit</th>
+      </tr>
+    </thead>
+    <tbody id="stockBody">
+      <tr><td colspan="4" style="text-align:center;color:gray;padding:2rem 0">Loading stock...</td></tr>
+    </tbody>
+  </table>
+
+  <div class="footer">Note: This dashboard uses your Supabase project's <code>raw_materials</code>, <code>recipes</code> and listens to <code>orders</code> INSERT events.</div>
+</main>
+
+<!-- simple modal for adding/updating ingredient -->
+<div id="modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.4);align-items:center;justify-content:center;padding:1rem;">
+  <div style="background:#fff;padding:1rem;border-radius:10px;max-width:420px;width:100%;box-shadow:0 12px 30px rgba(0,0,0,0.12);">
+    <h3 style="margin:0 0 .5rem 0;">Add / Update Ingredient</h3>
+    <div style="display:flex;flex-direction:column;gap:.5rem;">
+      <input id="m_name" placeholder="Ingredient name (exact match)" style="padding:.6rem;border:1px solid #ddd;border-radius:8px;" />
+      <input id="m_qty" type="number" step="any" placeholder="Quantity (number)" style="padding:.6rem;border:1px solid #ddd;border-radius:8px;" />
+      <input id="m_unit" placeholder="Unit (pcs, liters...)" style="padding:.6rem;border:1px solid #ddd;border-radius:8px;" />
+      <div style="display:flex;gap:.5rem;justify-content:flex-end;margin-top:.5rem;">
+        <button id="modalCancel" class="btn ghost">Cancel</button>
+        <button id="modalSave" class="btn">Save</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script type="module">
+  // ----- Supabase config (same as your other files) -----
+  const supabaseUrl = "https://qvapuptjhyahgzalwjjt.supabase.co";
+  const supabaseAnonKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InF2YXB1cHRqaHlhaGd6YWx3amp0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjA0MDUyNzYsImV4cCI6MjA3NTk4MTI3Nn0.7-_ewLXLbRl6Akcbgwtz3ZL0RN5rlOrVc-Gffy4j_aM";
+  const supabase = window.supabase.createClient(supabaseUrl, supabaseAnonKey);
+
+  const statusEl = document.getElementById('status');
+  const stockBody = document.getElementById('stockBody');
+  const refreshBtn = document.getElementById('refreshBtn');
+  const addBtn = document.getElementById('addBtn');
+
+  const modal = document.getElementById('modal');
+  const modalCancel = document.getElementById('modalCancel');
+  const modalSave = document.getElementById('modalSave');
+  const m_name = document.getElementById('m_name');
+  const m_qty = document.getElementById('m_qty');
+  const m_unit = document.getElementById('m_unit');
+
+  // --- Load stock from raw_materials table ---
+  async function loadStock() {
+    stockBody.innerHTML = '<tr><td colspan="4" style="text-align:center;color:gray;padding:2rem 0">Loading stock...</td></tr>';
+    const { data, error } = await supabase.from('raw_materials').select('*').order('id', { ascending: true });
+    if (error) {
+      stockBody.innerHTML = `<tr><td colspan="4" style="color:red;padding:1rem">Error loading stock</td></tr>`;
+      console.error('loadStock error', error);
+      statusEl.textContent = '❌ Error';
+      return;
+    }
+    renderStock(data);
+  }
+
+  function renderStock(items) {
+    stockBody.innerHTML = '';
+    if (!items || items.length === 0) {
+      stockBody.innerHTML = '<tr><td colspan="4" style="text-align:center;color:gray;padding:2rem 0">No ingredients found.</td></tr>';
+      return;
+    }
+    items.forEach((it, idx) => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td>${it.id ?? (idx+1)}</td>
+        <td>${escapeHtml(it.name)}</td>
+        <td id="qty-${sanitizeId(it.name)}">${Number(it.quantity)}</td>
+        <td>${escapeHtml(it.unit ?? '')}</td>
+      `;
+      stockBody.appendChild(tr);
+    });
+  }
+
+  // safe id for DOM
+  function sanitizeId(name) {
+    return String(name).replace(/\s+/g, '-').replace(/[^a-zA-Z0-9-_]/g, '').toLowerCase();
+  }
+  function escapeHtml(s) {
+    if (s == null) return '';
+    return String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+  }
+
+  // --- updateStock: reduce quantity in DB and UI highlight ---
+  async function updateStock(ingredient, usedQty) {
+    if (!ingredient) return;
+    // fetch single
+    const { data, error } = await supabase.from('raw_materials').select('id,quantity,name').eq('name', ingredient).maybeSingle();
+    if (error) {
+      console.error('updateStock select error', error);
+      return;
+    }
+    if (!data) {
+      console.warn('Ingredient not found in raw_materials:', ingredient);
+      return;
+    }
+    const newQty = Math.max(0, Number(data.quantity) - Number(usedQty || 0));
+    const { error: upErr } = await supabase.from('raw_materials').update({ quantity: newQty }).eq('id', data.id);
+    if (upErr) {
+      console.error('updateStock update error', upErr);
+      return;
+    }
+    // update UI
+    const cell = document.getElementById(`qty-${sanitizeId(data.name)}`);
+    if (cell) {
+      cell.textContent = newQty;
+      cell.parentElement.classList.add('updated');
+      setTimeout(() => cell.parentElement.classList.remove('updated'), 1200);
+    }
+  }
+
+  // --- get recipe rows for an item name ---
+  async function getRecipe(itemName) {
+    if (!itemName) return [];
+    const { data, error } = await supabase.from('recipes').select('*').eq('item_name', itemName);
+    if (error) {
+      console.error('getRecipe error', error);
+      return [];
+    }
+    return data || [];
+  }
+
+  // --- handle incoming order row (Supabase realtime payload) ---
+  async function handleNewOrder(payload) {
+    try {
+      const order = payload.new ?? payload; // payload may be event object or row
+      const items = order.order_summary || [];
+      // items expected: [{id,name,price,quantity,image}, ...]
+      for (const it of items) {
+        const itemName = (String(it.name || '')).toLowerCase();
+        const qtyOrdered = Number(it.quantity || 1);
+        const recipeRows = await getRecipe(itemName);
+        for (const r of recipeRows) {
+          // r.ingredient_name should match raw_materials.name
+          const used = Number(r.qty_required || 0) * qtyOrdered;
+          await updateStock(r.ingredient_name, used);
+        }
+      }
+      // Visual: temporarily show connected / updated
+      statusEl.textContent = '✅ Last order applied';
+      setTimeout(()=> statusEl.textContent = '✅ Connected', 1800);
+    } catch (err) {
+      console.error('handleNewOrder error', err);
+    }
+  }
+
+  // --- subscribe to new orders ---
+  let channel;
+  async function startRealtime() {
+    // ensure any previous channel removed
+    try { if (channel) await supabase.removeChannel(channel); } catch(e){}
+    channel = supabase.channel('orders-listener')
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'orders' }, (payload) => {
+        // payload contains {schema, table, commit_timestamp, eventType, new, old}
+        handleNewOrder(payload);
+      })
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          statusEl.textContent = '✅ Connected';
+        } else {
+          statusEl.textContent = '🔄 Connecting...';
+        }
+      });
+  }
+
+  // --- Add / Update modal handlers (simple UPSERT by name) ---
+  addBtn.addEventListener('click', () => {
+    m_name.value = ''; m_qty.value = ''; m_unit.value = '';
+    modal.style.display = 'flex';
+  });
+  modalCancel.addEventListener('click', () => modal.style.display = 'none');
+  modalSave.addEventListener('click', async () => {
+    const name = m_name.value.trim();
+    const qty = parseFloat(m_qty.value);
+    const unit = m_unit.value.trim() || '';
+    if (!name || isNaN(qty)) { alert('Please fill name and numeric qty'); return; }
+    // try get existing
+    const { data: existing, error: selErr } = await supabase.from('raw_materials').select('*').eq('name', name).maybeSingle();
+    if (selErr) { console.error(selErr); alert('Error'); return; }
+    if (existing) {
+      // update quantity (set to provided value)
+      const { error: upErr } = await supabase.from('raw_materials').update({ quantity: qty, unit }).eq('id', existing.id);
+      if (upErr) { console.error(upErr); alert('Update failed'); return; }
+    } else {
+      // insert new
+      const { error: insErr } = await supabase.from('raw_materials').insert([{ name, quantity: qty, unit }]);
+      if (insErr) { console.error(insErr); alert('Insert failed'); return; }
+    }
+    modal.style.display = 'none';
+    await loadStock();
+  });
+
+  refreshBtn.addEventListener('click', loadStock);
+
+  // --- initial load ---
+  loadStock();
+  startRealtime();
+
+  // Clean up on unload
+  window.addEventListener('beforeunload', async () => {
+    try { if (channel) await supabase.removeChannel(channel); } catch(e){}
+  });
+</script>
+</body>
+</html>

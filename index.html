@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Kitchen Inventory MVP — Biryani</title>
+  <style>
+    :root{font-family:Inter,system-ui,Segoe UI,Roboto,Arial;}
+    body{margin:0;padding:18px;background:#f6f8fa;color:#0b1220}
+    header{display:flex;align-items:center;justify-content:space-between}
+    h1{margin:0;font-size:20px}
+    .grid{display:grid;grid-template-columns:1fr 420px;gap:18px;margin-top:14px}
+    .card{background:#fff;border-radius:10px;padding:14px;box-shadow:0 6px 18px rgba(12,24,40,0.06)}
+    table{width:100%;border-collapse:collapse}
+    th,td{padding:8px;text-align:left;border-bottom:1px solid #eef2f6;font-size:14px}
+    .small{font-size:13px;color:#556071}
+    .btn{display:inline-block;padding:8px 12px;border-radius:8px;text-decoration:none;border:0;cursor:pointer}
+    .btn-primary{background:#0b5fff;color:white}
+    .btn-ghost{background:transparent;border:1px solid #d9e0ef}
+    .stock-low{background:linear-gradient(90deg,#fff7f0,#fff);border-left:4px solid #ff6b6b}
+    .stock-ok{background:linear-gradient(90deg,#f7fff6,#fff);border-left:4px solid #2ecc71}
+    .muted{color:#7b8696}
+    .center{display:flex;gap:8px;align-items:center}
+    label{display:block;font-size:13px;margin-bottom:6px}
+    input[type=number],select,input[type=date]{width:100%;padding:8px;border-radius:8px;border:1px solid #e5e9f0}
+    .alerts{margin-top:10px}
+    .alert{padding:8px;border-radius:8px;margin-bottom:8px}
+    .alert.warn{background:#fff8e6;border:1px solid #ffe1a8}
+    .alert.danger{background:#fff0f2;border:1px solid #ffb3c6}
+    footer{margin-top:18px;font-size:13px;color:#6b7280}
+    .recipe{font-size:13px;color:#334155}
+    .actions{display:flex;gap:8px;flex-wrap:wrap}
+    .badge{display:inline-block;padding:4px 8px;border-radius:999px;font-size:12px;background:#eef2ff;color:#0b3bff}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Kitchen Inventory MVP — Biryani (HTML/CSS/JS)</h1>
+    <div class="small muted">Local-only demo • data saved to browser (localStorage)</div>
+  </header>
+
+  <div class="grid">
+    <section class="card">
+      <h3>Inventory</h3>
+      <div class="small muted">5 items tracked (quantities in kg or litre)</div>
+      <table id="inventory-table">
+        <thead><tr><th>Item</th><th>Qty</th><th>Expiry</th><th>Actions</th></tr></thead>
+        <tbody></tbody>
+      </table>
+
+      <div style="margin-top:12px;display:flex;gap:8px;align-items:center">
+        <button class="btn btn-ghost" id="reset-stock">Reset sample stock</button>
+        <button class="btn" id="export-json">Export JSON</button>
+        <button class="btn" id="import-json">Import JSON</button>
+      </div>
+
+      <div class="alerts" id="alerts"></div>
+    </section>
+
+    <aside class="card">
+      <h3>Order Dashboard</h3>
+      <div class="small muted">Simulate POS orders — stock will auto-deduct based on recipe.</div>
+
+      <div style="margin-top:12px">
+        <label>Menu Item</label>
+        <select id="menu-item">
+          <option value="biryani">Full Biryani</option>
+          <option value="biryani_half">Half Biryani</option>
+        </select>
+      </div>
+      <div style="margin-top:8px">
+        <label>Quantity</label>
+        <input type="number" id="order-qty" value="1" min="1">
+      </div>
+
+      <div style="margin-top:12px" class="actions">
+        <button class="btn btn-primary" id="place-order">Place Order (Deduct)</button>
+        <button class="btn btn-ghost" id="simulate-pos">Simulate POS JSON</button>
+      </div>
+
+      <hr style="margin:12px 0">
+
+      <h4>Recipe (per full biryani)</h4>
+      <div class="recipe">
+        <div>Rice: <strong>0.1 kg (100 g)</strong></div>
+        <div>Chicken: <strong>0.2 kg (200 g)</strong></div>
+        <div>Curd: <strong>0.05 kg (50 g)</strong></div>
+        <div>Masale: <strong>0.02 kg (20 g)</strong></div>
+        <div>Oil: <strong>0.02 L (20 ml)</strong></div>
+      </div>
+
+      <hr style="margin:12px 0">
+      <h4>Alerts & Supplier</h4>
+      <div class="small muted">When low, use the buttons to send prefilled WhatsApp / Email (demo links).</div>
+      <div style="margin-top:8px" id="lowstock-list"></div>
+      <div style="margin-top:10px" class="actions">
+        <button class="btn" id="send-whatsapp">WhatsApp Alert</button>
+        <button class="btn" id="send-email">Email Alert</button>
+        <button class="btn" id="auto-order">Auto-Order (simulate)</button>
+      </div>
+
+      <hr style="margin:12px 0">
+      <h4>Expiry Monitor</h4>
+      <div class="small muted">Items expiring soon will be highlighted and listed.</div>
+      <div id="expiry-list" style="margin-top:8px"></div>
+    </aside>
+  </div>
+
+  <footer>
+    <div>Notes: This is an MVP front-end only. Real integrations (WhatsApp Business API, email server, POS webhooks, supplier automation) require a backend/server.</div>
+  </footer>
+
+  <script>
+    // ----- Sample initial stock (user specified totals) -----
+    const SAMPLE = {
+      rice: {name:'Rice', qty:10.0, unit:'kg', expiry: addDays(30)},
+      chicken: {name:'Chicken', qty:10.0, unit:'kg', expiry: addDays(20)},
+      curd: {name:'Curd', qty:5.0, unit:'kg', expiry: addDays(7)},
+      masale: {name:'Masale', qty:5.0, unit:'kg', expiry: addDays(90)},
+      oil: {name:'Oil', qty:10.0, unit:'L', expiry: addDays(365)}
+    };
+
+    // Recipe per full biryani
+    const RECIPES = {
+      biryani: {rice:0.1, chicken:0.2, curd:0.05, masale:0.02, oil:0.02},
+      biryani_half: {rice:0.06, chicken:0.1, curd:0.03, masale:0.01, oil:0.01}
+    };
+
+    // Low-stock thresholds (you can tune)
+    const THRESHOLDS = {rice:2, chicken:2, curd:1, masale:1, oil:2};
+
+    // Helpers
+    function addDays(n){const d=new Date();d.setDate(d.getDate()+n);return d.toISOString().slice(0,10)}
+    function loadStock(){
+      const raw = localStorage.getItem('kitchen_stock_v1');
+      if(!raw) return JSON.parse(JSON.stringify(SAMPLE));
+      try{const parsed=JSON.parse(raw);return parsed}catch(e){return JSON.parse(JSON.stringify(SAMPLE));}
+    }
+    function saveStock(obj){localStorage.setItem('kitchen_stock_v1', JSON.stringify(obj));}
+
+    // Render
+    const inventoryTbody = document.querySelector('#inventory-table tbody');
+    const alertsDiv = document.getElementById('alerts');
+    const lowstockList = document.getElementById('lowstock-list');
+    const expiryList = document.getElementById('expiry-list');
+
+    let stock = loadStock(); renderAll();
+
+    function renderAll(){ renderInventory(); renderAlerts(); renderLowStockButtons(); renderExpiry(); }
+
+    function renderInventory(){
+      inventoryTbody.innerHTML='';
+      Object.keys(stock).forEach(key=>{
+        const it = stock[key];
+        const tr = document.createElement('tr');
+        const daysLeft = Math.ceil((new Date(it.expiry)-new Date())/(1000*60*60*24));
+        const expiryHtml = `<div>${it.expiry}</div><div class="small muted">${daysLeft} days</div>`;
+        tr.innerHTML = `<td>${it.name}</td><td>${formatQty(it.qty,it.unit)}</td><td>${expiryHtml}</td><td>
+          <div class="center"><button class="btn btn-ghost" data-edit="${key}">Edit</button>
+          <button class="btn" data-add="${key}">+ Add</button></div></td>`;
+        if(it.qty <= THRESHOLDS[key]) tr.classList.add('stock-low'); else tr.classList.add('stock-ok');
+        inventoryTbody.appendChild(tr);
+      });
+      attachInventoryButtons();
+    }
+
+    function formatQty(q,unit){ if(unit==='kg') return q.toFixed(2)+' kg'; if(unit==='L') return q.toFixed(2)+' L'; return q }
+
+    function attachInventoryButtons(){
+      document.querySelectorAll('[data-add]').forEach(btn=>btn.onclick=()=>{
+        const k=btn.getAttribute('data-add'); const amount = prompt('Add quantity (use same unit, e.g. 1.5)');
+        if(!amount) return; stock[k].qty = Number(stock[k].qty) + Number(amount); saveStock(stock); renderAll();
+      });
+      document.querySelectorAll('[data-edit]').forEach(btn=>btn.onclick=()=>{
+        const k=btn.getAttribute('data-edit'); const newq = prompt('Set absolute quantity (use same unit, e.g. 4.2)', stock[k].qty);
+        if(newq===null) return; stock[k].qty = Number(newq); const newexp = prompt('Set expiry date (YYYY-MM-DD)', stock[k].expiry); if(newexp) stock[k].expiry=newexp; saveStock(stock); renderAll();
+      });
+    }
+
+    // Alerts area
+    function renderAlerts(){
+      alertsDiv.innerHTML='';
+      const low = lowStockItems();
+      if(low.length){
+        low.forEach(k=>{
+          const el = document.createElement('div'); el.className='alert warn'; el.textContent = `${stock[k].name} low — only ${formatQty(stock[k].qty,stock[k].unit)} left.`; alertsDiv.appendChild(el);
+        });
+      } else {
+        const el = document.createElement('div'); el.className='alert'; el.textContent='All stocks OK.'; alertsDiv.appendChild(el);
+      }
+    }
+
+    function lowStockItems(){ return Object.keys(stock).filter(k=>stock[k].qty <= THRESHOLDS[k]); }
+
+    function renderLowStockButtons(){
+      const arr = lowStockItems(); lowstockList.innerHTML='';
+      if(arr.length===0){ lowstockList.innerHTML='<div class="small muted">No low-stock items.</div>'; return }
+      arr.forEach(k=>{
+        const div = document.createElement('div'); div.className='small'; div.innerHTML = `<strong>${stock[k].name}</strong> — ${formatQty(stock[k].qty,stock[k].unit)} left <button class="btn btn-ghost" data-order="${k}">Auto-order</button>`; lowstockList.appendChild(div);
+      });
+      document.querySelectorAll('[data-order]').forEach(b=>b.onclick=()=>{
+        const k=b.getAttribute('data-order'); autoOrderItem(k);
+      });
+    }
+
+    function renderExpiry(){
+      expiryList.innerHTML='';
+      Object.keys(stock).forEach(k=>{
+        const it = stock[k]; const daysLeft = Math.ceil((new Date(it.expiry)-new Date())/(1000*60*60*24));
+        if(daysLeft <= 7){
+          const d = document.createElement('div'); d.className='small'; d.innerHTML = `<strong>${it.name}</strong> — expires in ${daysLeft} day(s) (${it.expiry}) <button class="btn btn-ghost" data-discount="${k}">Mark Discount</button>`; expiryList.appendChild(d);
+        }
+      });
+      document.querySelectorAll('[data-discount]').forEach(b=>b.onclick=()=>{
+        const k=b.getAttribute('data-discount'); alert(`Mark ${stock[k].name} for discount sale (demo) — current qty ${stock[k].qty}`);
+      });
+    }
+
+    // Order logic
+    document.getElementById('place-order').onclick = ()=>{
+      const menu = document.getElementById('menu-item').value;
+      const qty = Number(document.getElementById('order-qty').value) || 1;
+      const recipe = RECIPES[menu];
+      if(!recipe){ alert('Recipe missing'); return }
+      // Check stock availability
+      const needed = {};
+      for(const k in recipe) needed[k] = recipe[k]*qty;
+      const insufficient = Object.keys(needed).filter(k=>stock[k].qty < needed[k]);
+      if(insufficient.length){ alert('Insufficient stock: '+insufficient.map(i=>stock[i].name).join(', ')); return }
+      // Deduct
+      for(const k in needed){ stock[k].qty = Number((stock[k].qty - needed[k]).toFixed(3)); if(stock[k].qty < 0) stock[k].qty = 0 }
+      saveStock(stock); renderAll();
+      toast('Order placed. Stock updated.');
+    }
+
+    function toast(msg){const t=document.createElement('div');t.className='alert';t.style.position='fixed';t.style.right='18px';t.style.bottom='18px';t.textContent=msg;document.body.appendChild(t);setTimeout(()=>t.remove(),3000)}
+
+    // Simulate POS JSON import
+    document.getElementById('simulate-pos').onclick = ()=>{
+      const json = prompt('Paste POS sale JSON (example: {"item":"biryani","qty":2})','{"item":"biryani","qty":1}');
+      if(!json) return; try{const obj=JSON.parse(json); if(obj.item && obj.qty){ document.getElementById('menu-item').value = obj.item; document.getElementById('order-qty').value = obj.qty; document.getElementById('place-order').click(); } else alert('Invalid format') }catch(e){alert('JSON parse error')}
+    }
+
+    // Export / Import
+    document.getElementById('export-json').onclick = ()=>{
+      const dataStr = JSON.stringify(stock,null,2); const blob=new Blob([dataStr],{type:'application/json'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='stock-export.json'; a.click(); URL.revokeObjectURL(url);
+    }
+    document.getElementById('import-json').onclick = ()=>{
+      const txt = prompt('Paste stock JSON to import'); if(!txt) return; try{const obj=JSON.parse(txt); stock=obj; saveStock(stock); renderAll(); alert('Imported'); }catch(e){alert('Invalid JSON')}
+    }
+
+    // Reset sample
+    document.getElementById('reset-stock').onclick = ()=>{ if(confirm('Reset to sample stock?')){ stock = JSON.parse(JSON.stringify(SAMPLE)); saveStock(stock); renderAll(); } }
+
+    // Low-stock communication buttons (open demo links)
+    document.getElementById('send-whatsapp').onclick = ()=>{
+      const low = lowStockItems(); if(low.length===0) return alert('No low stock items');
+      const msg = `Alert: low stock - ${low.map(k=>stock[k].name+': '+stock[k].qty+stock[k].unit).join(', ')}`;
+      const url = `https://wa.me/?text=${encodeURIComponent(msg)}`; window.open(url,'_blank');
+    }
+    document.getElementById('send-email').onclick = ()=>{
+      const low = lowStockItems(); if(low.length===0) return alert('No low stock items');
+      const subj = encodeURIComponent('Low stock alert');
+      const body = encodeURIComponent('Please supply: '+ low.map(k=>stock[k].name+': '+stock[k].qty+stock[k].unit).join('\n'));
+      window.location.href = `mailto:supplier@example.com?subject=${subj}&body=${body}`;
+    }
+
+    document.getElementById('auto-order').onclick = ()=>{
+      const low = lowStockItems(); if(low.length===0) return alert('No auto-order needed');
+      // Simulate auto order rule: if chicken < 2kg, order 10kg
+      low.forEach(k=> autoOrderItem(k));
+    }
+
+    function autoOrderItem(k){
+      let qtyToOrder = 0;
+      if(stock[k].unit==='kg') qtyToOrder = Math.max(0, 10 - stock[k].qty); else qtyToOrder = Math.max(0, 10 - stock[k].qty);
+      const subj = `Auto-order: ${stock[k].name}`;
+      const body = `Please send ${qtyToOrder.toFixed(2)} ${stock[k].unit} of ${stock[k].name}.\nReference: Auto-order triggered by threshold.`;
+      // open mailto as simulation
+      window.location.href = `mailto:supplier@example.com?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(body)}`;
+    }
+
+    // Utility: check expiries and show expiry alerts on load every minute (demo)
+    setInterval(()=>{ renderExpiry(); renderAlerts(); }, 60*1000);
+
+    // small helper to show what low stock thresholds are (for user)
+    console.log('Thresholds:', THRESHOLDS);
+
+  </script>
+</body>
+</html>
